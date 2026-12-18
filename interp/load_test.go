@@ -108,4 +108,8 @@ removeflag "flag2";
 			Flags: Flags{"flag2"},
 		},
 	})
+	// A mailbox name is never empty.
+	testCmdLoader(t, s, `require "fileinto";
+fileinto "";
+`, nil)
 }

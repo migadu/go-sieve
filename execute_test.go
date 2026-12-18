@@ -112,6 +112,10 @@ func TestFileinto(t *testing.T) {
 			ImplicitKeep: false,
 		})
 	})
+	t.Run("empty mailbox", func(t *testing.T) {
+		// A mailbox name is never empty
+		testExecute(ctx, t, `require "fileinto"; fileinto "";`, eml, true, Result{})
+	})
 }
 
 func TestRedirect(t *testing.T) {
@@ -667,6 +671,16 @@ func TestMailbox(t *testing.T) {
 			Fileinto:     []string{"Archive"},
 			ImplicitKeep: false,
 		})
+	})
+	t.Run("fileinto-create-empty-mailbox", func(t *testing.T) {
+		// :create does not make "" a mailbox name
+		script := `require ["fileinto", "mailbox"]; fileinto :create "";`
+		testExecute(ctx, t, script, eml, true, Result{})
+	})
+	t.Run("fileinto-create-with-empty-variable", func(t *testing.T) {
+		// nor does a variable that expands to nothing
+		script := `require ["fileinto", "mailbox", "variables"]; set "folder" ""; fileinto :create "${folder}";`
+		testExecute(ctx, t, script, eml, true, Result{})
 	})
 	t.Run("fileinto-create-with-flags", func(t *testing.T) {
 		// fileinto :create combined with flags; :flags belongs to the filed copy
