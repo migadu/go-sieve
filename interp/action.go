@@ -22,6 +22,13 @@ type CmdFileInto struct {
 
 func (c CmdFileInto) Execute(_ context.Context, d *RuntimeData) error {
 	mailbox := expandVars(d, c.Mailbox)
+	// A mailbox name is never empty. loadFileInto refuses the literal; a name
+	// that variables leave empty is an error of this execution (RFC 5228
+	// §2.10.6), returned before anything is recorded: no target, no :create,
+	// and the implicit keep stands.
+	if mailbox == "" {
+		return fmt.Errorf("fileinto: mailbox name %q expands to an empty string", c.Mailbox)
+	}
 	// A mailbox filed into again still gets one copy, and RFC 5232 §3: "the
 	// last flag list value MUST win".
 	if d.MailboxFlags == nil {
