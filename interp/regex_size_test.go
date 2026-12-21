@@ -161,6 +161,25 @@ func TestRegexCacheBounded(t *testing.T) {
 	}
 }
 
+// maxLetterRepeats returns the largest n for which ^\pL{n}$ fits the default
+// budget. The ranges in \pL change with Go's Unicode tables. Count them
+// independently of programSize, allowing for the more expensive of the plain
+// and folded classes. ASCII folding leaves \pL unchanged.
+func maxLetterRepeats(t *testing.T) int {
+	t.Helper()
+	cost := 0
+	for _, expr := range []string{`\pL`, `(?i)\pL`} {
+		re, err := syntax.Parse(expr, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if units := 1 + len(re.Rune)/8; units > cost {
+			cost = units
+		}
+	}
+	return (DefaultRegexLimits.MaxProgramSize - 2) / cost // ^ and $ cost one each
+}
+
 // Go's regexp also compiles a program of under 1000 instructions that is
 // anchored at both ends to a one-pass program, which copies a character class
 // into every instruction that matches it, some 6 bytes per range end. So
@@ -172,8 +191,10 @@ func TestRegexCacheBounded(t *testing.T) {
 // without classes does, and regexCache keeps about what it is meant to.
 func TestRegexCharClassSizeBounded(t *testing.T) {
 	comparators := []Comparator{ComparatorOctet, ComparatorASCIICaseMap, ComparatorUnicodeCaseMap}
+	n := maxLetterRepeats(t)
 
 	refused := []string{
+		fmt.Sprintf(`^\pL{%d}$`, n+1),
 		`^\pL{990}$`,
 		strings.Repeat(`[02KS\x80-\x{17e}\x{180}-\x{2129}\x{212b}-\x{10ffff}]{999}`, 4),
 		`^[\pL\pN]{100}$`,
@@ -191,10 +212,10 @@ func TestRegexCharClassSizeBounded(t *testing.T) {
 	}
 
 	accepted := []string{
-		`^\pL{60}$`,
+		fmt.Sprintf(`^\pL{%d}$`, n),
 		`^[\pL\pN]{2,50}$`,
 		`\pL{1,50}`,
-		"^" + strings.Repeat(`\pL`, 60) + "$",
+		"^" + strings.Repeat(`\pL`, n) + "$",
 		`^[\pL\pN._%+-]+@[\pL\pN.-]+$`,
 		`^[acegikmoqsuwy]{900}$`,
 		`^a{990}$`,
@@ -250,7 +271,7 @@ func TestRegexCharClassSizeBounded(t *testing.T) {
 func TestRegexProgramSizeCountsClasses(t *testing.T) {
 	patterns := []string{
 		`[02KS\x80-\x{17e}\x{180}-\x{2129}\x{212b}-\x{10ffff}]{999}`,
-		`^\pL{60}$`,
+		fmt.Sprintf(`^\pL{%d}$`, maxLetterRepeats(t)),
 		`[\pL\pN]{2,50}`,
 		`\p{Lu}{50}`,
 		`[^\pL]{3}`,
