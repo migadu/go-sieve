@@ -678,9 +678,13 @@ func TestMailbox(t *testing.T) {
 		testExecute(ctx, t, script, eml, true, Result{})
 	})
 	t.Run("fileinto-create-with-empty-variable", func(t *testing.T) {
-		// nor does a variable that expands to nothing
+		// a variable that expands to nothing is known only when the script runs:
+		// the empty name is recorded, and the caller decides what it means
 		script := `require ["fileinto", "mailbox", "variables"]; set "folder" ""; fileinto :create "${folder}";`
-		testExecute(ctx, t, script, eml, true, Result{})
+		testExecute(ctx, t, script, eml, false, Result{
+			Fileinto:     []string{""},
+			ImplicitKeep: false,
+		})
 	})
 	t.Run("fileinto-create-with-flags", func(t *testing.T) {
 		// fileinto :create combined with flags; :flags belongs to the filed copy

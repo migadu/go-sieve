@@ -133,7 +133,8 @@ func loadFileInto(s *Script, pcmd parser.Cmd) (Cmd, error) {
 
 	// A mailbox name is never empty, :create or not. Only the literal can be
 	// refused here: with the variables extension a name may still expand to
-	// nothing, which CmdFileInto.Execute refuses when the script runs.
+	// nothing when the script runs, which CmdFileInto.Execute leaves to the
+	// caller.
 	if cmd.Mailbox == "" {
 		return nil, parser.ErrorAt(pcmd.Position, "fileinto: mailbox name is empty")
 	}

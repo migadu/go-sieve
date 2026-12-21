@@ -84,69 +84,79 @@ if header :contains "From" "@" {
 }
 
 // With the variables extension a mailbox name can expand to nothing when the
-// script runs, which no check at load time can see. That is an execution error
-// (RFC 5228 §2.10.6), returned before the fileinto records anything: the empty
-// name is no target, is not created, and does not cancel the implicit keep.
-func TestFileintoEmptyExpandedMailboxIsExecutionError(t *testing.T) {
-	failed := []struct {
-		name    string
-		script  string
-		subject string
-		wantErr string
+// script runs, which no check at load time can see. That is not an execution
+// error: an error ends the script and its caller keeps the message, losing
+// what the script had already decided, a redirect before the fileinto
+// included. The empty name is recorded like any other target, and the caller
+// decides what it means (RFC 5228 §4.1).
+func TestFileintoEmptyExpandedMailboxIsRecorded(t *testing.T) {
+	recorded := []struct {
+		name         string
+		script       string
+		subject      string
+		wantCreate   bool
+		implicitKeep bool
 	}{
 		{
-			name:    "variable never set",
-			script:  `require ["fileinto", "variables"]; fileinto "${box}";`,
-			wantErr: `fileinto: mailbox name "${box}" expands to an empty string`,
+			name:   "variable never set",
+			script: `require ["fileinto", "variables"]; fileinto "${box}";`,
 		},
 		{
-			name:    "variable set to nothing, with :create",
-			script:  `require ["fileinto", "mailbox", "variables"]; set "box" ""; fileinto :create "${box}";`,
-			wantErr: `fileinto: mailbox name "${box}" expands to an empty string`,
+			name:       "variable set to nothing, with :create",
+			script:     `require ["fileinto", "mailbox", "variables"]; set "box" ""; fileinto :create "${box}";`,
+			wantCreate: true,
 		},
 		{
-			name:    "match variable without a match",
-			script:  `require ["fileinto", "variables"]; fileinto "${1}";`,
-			wantErr: `fileinto: mailbox name "${1}" expands to an empty string`,
+			name:   "match variable without a match",
+			script: `require ["fileinto", "variables"]; fileinto "${1}";`,
 		},
 		{
 			name:    "match variable of an empty subject",
 			script:  `require ["fileinto", "variables"]; if header :matches "Subject" "*" { fileinto "${1}"; }`,
 			subject: "",
-			wantErr: `fileinto: mailbox name "${1}" expands to an empty string`,
 		},
 		{
-			name:    ":copy",
-			script:  `require ["fileinto", "copy", "variables"]; fileinto :copy "${box}";`,
-			wantErr: `fileinto: mailbox name "${box}" expands to an empty string`,
+			name:         ":copy",
+			script:       `require ["fileinto", "copy", "variables"]; fileinto :copy "${box}";`,
+			implicitKeep: true,
 		},
 	}
-	for _, tc := range failed {
+	for _, tc := range recorded {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := runWithSubject(t, tc.script, tc.subject)
-			if err == nil {
-				t.Fatalf("execute succeeded and filed into %q, want an error", data.Mailboxes)
+			if err != nil {
+				t.Fatalf("execute: %v", err)
 			}
-			if err.Error() != tc.wantErr {
-				t.Errorf("error %q, want %q", err, tc.wantErr)
+			if want := []string{""}; !reflect.DeepEqual(data.Mailboxes, want) {
+				t.Errorf("Mailboxes = %q, want %q", data.Mailboxes, want)
 			}
-			if len(data.Mailboxes) != 0 {
-				t.Errorf("Mailboxes = %q, want none", data.Mailboxes)
+			if got := len(data.MailboxesCreate) == 1 && data.MailboxesCreate[0] == ""; got != tc.wantCreate {
+				t.Errorf("MailboxesCreate = %q, want the empty name in it: %v", data.MailboxesCreate, tc.wantCreate)
 			}
-			if len(data.MailboxesCreate) != 0 {
-				t.Errorf("MailboxesCreate = %q, want none", data.MailboxesCreate)
-			}
-			if _, ok := data.MailboxFlags[""]; ok {
-				t.Error("MailboxFlags has an entry for the empty name")
-			}
-			if _, ok := data.MailboxStoreOrder[""]; ok {
-				t.Error("MailboxStoreOrder has an entry for the empty name")
-			}
-			if !data.ImplicitKeep {
-				t.Error("ImplicitKeep = false, want the implicit keep left in place")
+			if data.ImplicitKeep != tc.implicitKeep {
+				t.Errorf("ImplicitKeep = %v, want %v", data.ImplicitKeep, tc.implicitKeep)
 			}
 		})
 	}
+
+	// What the script decided before and after the fileinto stands.
+	t.Run("the rest of the script runs", func(t *testing.T) {
+		const script = `require ["fileinto", "variables"];
+redirect "before@example.com";
+fileinto "${box}";
+redirect "after@example.com";
+`
+		data, err := runWithSubject(t, script, "")
+		if err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		if want := []string{"before@example.com", "after@example.com"}; !reflect.DeepEqual(data.RedirectAddr, want) {
+			t.Errorf("RedirectAddr = %q, want %q", data.RedirectAddr, want)
+		}
+		if want := []string{""}; !reflect.DeepEqual(data.Mailboxes, want) {
+			t.Errorf("Mailboxes = %q, want %q", data.Mailboxes, want)
+		}
+	})
 
 	filed := []struct {
 		name    string
