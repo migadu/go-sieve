@@ -273,24 +273,6 @@ func (t *matcherTest) tryMatchKeys(ctx context.Context, d *RuntimeData, source s
 				ok, matches, err = matchRegex(ctx, &d.regexes, t.comparator, key, source)
 			} else {
 				ok, matches, err = testString(ctx, t.comparator, t.match, t.relational, source, key)
-
-				// RFC 5231, Section 5.4:
-				// With the "i;ascii-numeric" comparator, a numeric comparison is
-				// performed.
-				if t.match == MatchValue && t.comparator == ComparatorASCIINumeric {
-					var lhs, rhs *uint64
-					if l, err := strconv.ParseUint(source, 10, 64); err == nil {
-						lhs = &l
-					}
-					if r, err := strconv.ParseUint(key, 10, 64); err == nil {
-						rhs = &r
-					}
-
-					ok = t.relational.CompareNumericValue(lhs, rhs)
-					// No match variables for :value
-					matches = nil
-					err = nil
-				}
 			}
 		}
 		if err != nil {

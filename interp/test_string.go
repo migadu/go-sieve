@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 type Match string
@@ -68,31 +67,23 @@ func split(addr string) (mailbox, domain string, err error) {
 
 var ErrComparatorMatchUnsupported = fmt.Errorf("match-comparator combination not supported")
 
+// numericValue returns the number i;ascii-numeric reads in s, or nil for
+// positive infinity. RFC 4790 §9.1.1: "US-ASCII digits (0x30 to 0x39)
+// represent digits of the numbers. Before converting from string to integer,
+// the input string is truncated at the first non-digit character. All input is
+// valid; strings that do not start with a digit represent positive infinity."
+// So "4.90" is 4, and "-1" is infinity. A number too large for a uint64 is
+// taken for infinity as well.
 func numericValue(s string) *uint64 {
-	// https://www.rfc-editor.org/rfc/rfc4790.html#section-9.1
-
-	if len(s) == 0 {
+	end := 0
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
+	}
+	number, err := strconv.ParseUint(s[:end], 10, 64)
+	if err != nil { // no digits, or too large
 		return nil
 	}
-	runes := []rune(s)
-	if !unicode.IsDigit(runes[0]) {
-		return nil
-	}
-	var sl string
-	for i, r := range runes {
-		if !unicode.IsDigit(r) {
-			sl = string(runes[:i])
-			break
-		}
-	}
-	if sl == "" {
-		sl = s
-	}
-	digit, err := strconv.ParseUint(sl, 10, 64)
-	if err != nil {
-		return nil
-	}
-	return &digit
+	return &number
 }
 
 func testString(ctx context.Context, comparator Comparator, match Match, rel Relational, value, key string) (bool, []string, error) {
